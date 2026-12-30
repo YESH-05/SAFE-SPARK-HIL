@@ -1,0 +1,1796 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SafeSpark — Pyrotechnic Suppression Testbench</title>
+  <style>
+    /* ==========================================================================
+       1. DESIGN TOKENS & GLOBAL RESET (Matte Industrial Laboratory Finish)
+       ========================================================================== */
+    :root {
+      --bg-app: #12151a;
+      --bg-chrome: #0d1014;
+      --bg-panel: #1a1f26;
+      --bg-inset: #14181e;
+      --border-subtle: #2b323d;
+      --border-strong: #3b4452;
+
+      --text-primary: #e2e8f0;
+      --text-muted: #8b949e;
+
+      --sig-uv: #9d84d1;
+      --sig-ir: #d97742;
+      --sig-gate: #5b9bd5;
+      --sig-safe: #4e9a81;
+      --sig-hazard: #c85a53;
+      --sig-warn: #c99a49;
+
+      --font-serif: "Times New Roman", Times, Georgia, serif;
+      --font-mono: ui-monospace, "Cascadia Mono", Consolas, "Courier New", monospace;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background-color: var(--bg-app);
+      color: var(--text-primary);
+      font-family: var(--font-serif);
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+
+    /* ==========================================================================
+       2. STRICT SINGLE-SCREEN GRID LAYOUT (7% Header / 83% Main / 10% Dock)
+       ========================================================================== */
+    .app-shell {
+      display: grid;
+      grid-template-rows: 7% 83% 10%;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* --- TOP HEADER BAR (7%) --- */
+    .header-bar {
+      background-color: var(--bg-chrome);
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 18px;
+      min-height: 0;
+      min-width: 0;
+    }
+
+    .header-title {
+      font-size: clamp(16px, 1.35vw, 21px);
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      color: var(--text-primary);
+      white-space: nowrap;
+    }
+
+    .header-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 4px 12px;
+      border-radius: 3px;
+      border: 1px solid var(--border-subtle);
+      background-color: var(--bg-panel);
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      color: var(--sig-safe);
+      min-width: 108px;
+      justify-content: center;
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background-color: var(--sig-safe);
+      flex-shrink: 0;
+    }
+
+    .status-badge[data-state="detecting"] {
+      color: var(--sig-warn);
+      border-color: var(--sig-warn);
+    }
+    .status-badge[data-state="detecting"] .status-dot {
+      background-color: var(--sig-warn);
+    }
+
+    .status-badge[data-state="suppressing"] {
+      color: var(--sig-gate);
+      border-color: var(--sig-gate);
+    }
+    .status-badge[data-state="suppressing"] .status-dot {
+      background-color: var(--sig-gate);
+    }
+
+    .hdr-btn {
+      font-family: var(--font-serif);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-primary);
+      background-color: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: 3px;
+      padding: 5px 13px;
+      cursor: pointer;
+      transition: background-color 0.12s ease, border-color 0.12s ease;
+      white-space: nowrap;
+    }
+
+    .hdr-btn:hover {
+      background-color: #232a34;
+      border-color: var(--border-strong);
+    }
+
+    .hdr-btn:active {
+      background-color: #161b22;
+    }
+
+    .hdr-btn.speed-active {
+      border-color: var(--sig-gate);
+      color: var(--text-primary);
+    }
+
+    /* --- MAIN MIDDLE WORKSPACE (83%) --- */
+    .main-grid {
+      display: grid;
+      grid-template-columns: 46fr 54fr;
+      gap: 10px;
+      padding: 10px 14px;
+      min-height: 0;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    .panel {
+      background-color: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: 4px;
+      min-height: 0;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 5px 12px;
+      border-bottom: 1px solid var(--border-subtle);
+      background-color: var(--bg-inset);
+      flex-shrink: 0;
+    }
+
+    .panel-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .panel-subtitle {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    /* --- LEFT PANEL: ENCLOSURE CUTAWAY --- */
+    .enclosure-body {
+      flex: 1;
+      min-height: 0;
+      min-width: 0;
+      position: relative;
+      padding: 6px;
+    }
+
+    .enclosure-body canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* --- RIGHT PANEL: STACKED (52% Scope / 22% Telemetry / 26% Field Note) --- */
+    .right-stack {
+      display: grid;
+      grid-template-rows: 52fr 22fr 26fr;
+      gap: 8px;
+      min-height: 0;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    /* Oscilloscope Container */
+    .scope-body {
+      flex: 1;
+      min-height: 0;
+      min-width: 0;
+      position: relative;
+      background-color: #11151b;
+    }
+
+    .scope-body canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .scope-legend {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 12px;
+      color: var(--text-primary);
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .legend-swatch {
+      width: 10px;
+      height: 3px;
+      border-radius: 1px;
+    }
+
+    /* Telemetry & Thresholds Panel */
+    .telemetry-panel {
+      display: grid;
+      grid-template-rows: 1fr auto;
+      padding: 8px 12px;
+      gap: 7px;
+      justify-content: stretch;
+    }
+
+    .telemetry-metrics {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1.45fr;
+      gap: 8px;
+      min-height: 0;
+    }
+
+    .metric-box {
+      background-color: var(--bg-inset);
+      border: 1px solid var(--border-subtle);
+      border-radius: 3px;
+      padding: 4px 10px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      min-width: 0;
+    }
+
+    .metric-label {
+      font-size: 11px;
+      color: var(--text-muted);
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .metric-value {
+      font-size: clamp(13px, 1.1vw, 15.5px);
+      font-weight: 700;
+      color: var(--text-primary);
+      margin-top: 1px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .sliders-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      align-items: center;
+    }
+
+    .slider-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .slider-label {
+      font-size: 12.5px;
+      font-weight: 700;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .slider-label.uv { color: var(--sig-uv); }
+    .slider-label.ir { color: var(--sig-ir); }
+
+    .slider-input {
+      flex: 1;
+      min-width: 60px;
+      height: 4px;
+      -webkit-appearance: none;
+      appearance: none;
+      background: #2b323d;
+      border-radius: 2px;
+      outline: none;
+      cursor: pointer;
+    }
+
+    .slider-input.uv::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 13px;
+      height: 13px;
+      border-radius: 2px;
+      background: var(--sig-uv);
+      border: 1px solid #12151a;
+      cursor: pointer;
+    }
+
+    .slider-input.ir::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 13px;
+      height: 13px;
+      border-radius: 2px;
+      background: var(--sig-ir);
+      border: 1px solid #12151a;
+      cursor: pointer;
+    }
+
+    .slider-val {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text-primary);
+      width: 38px;
+      text-align: right;
+      flex-shrink: 0;
+    }
+
+    /* Field Note & Live Explanation Panel */
+    .field-note-panel {
+      border-left: 3px solid var(--sig-safe);
+      padding: 8px 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 4px;
+      transition: border-left-color 0.2s ease;
+    }
+
+    .field-note-heading {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+    }
+
+    .field-note-text {
+      font-family: var(--font-serif);
+      font-size: clamp(13px, 0.98vw, 14px);
+      line-height: 1.44;
+      color: var(--text-primary);
+    }
+
+    /* --- BOTTOM CONTROL DOCK (10%) --- */
+    .control-dock {
+      background-color: var(--bg-chrome);
+      border-top: 1px solid var(--border-subtle);
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      padding: 10px 14px;
+      align-items: center;
+      min-height: 0;
+      min-width: 0;
+    }
+
+    .scenario-btn {
+      font-family: var(--font-serif);
+      font-size: clamp(13.5px, 1.08vw, 15.5px);
+      font-weight: 700;
+      color: var(--text-primary);
+      background-color: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-radius: 4px;
+      height: 100%;
+      max-height: 46px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      transition: background-color 0.12s ease, border-color 0.12s ease;
+      padding: 0 12px;
+    }
+
+    .scenario-btn:hover {
+      background-color: #222933;
+      border-color: var(--border-strong);
+    }
+
+    .scenario-btn:active {
+      background-color: #151a21;
+    }
+
+    .scenario-indicator {
+      width: 8px;
+      height: 8px;
+      border-radius: 2px;
+      flex-shrink: 0;
+    }
+
+    .scenario-btn[data-scenario="esd"] .scenario-indicator { background-color: var(--sig-uv); }
+    .scenario-btn[data-scenario="dust"] .scenario-indicator { background-color: var(--sig-ir); }
+    .scenario-btn[data-scenario="compression"] .scenario-indicator { background-color: var(--sig-warn); }
+
+    .scenario-btn.active[data-scenario="esd"] {
+      border-color: var(--sig-uv);
+      background-color: #211e2b;
+    }
+    .scenario-btn.active[data-scenario="dust"] {
+      border-color: var(--sig-ir);
+      background-color: #28201b;
+    }
+    .scenario-btn.active[data-scenario="compression"] {
+      border-color: var(--sig-warn);
+      background-color: #26221a;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- ======================================================================
+         TOP HEADER BAR (7%)
+         ====================================================================== -->
+    <header class="header-bar">
+      <div class="header-title">SafeSpark — Pyrotechnic Suppression Testbench</div>
+      <div class="header-controls">
+        <div id="statusBadge" class="status-badge" data-state="armed">
+          <span class="status-dot"></span>
+          <span id="statusText">Armed</span>
+        </div>
+        <button id="speedBtn" class="hdr-btn speed-active" type="button">0.05x Slow-Mo</button>
+        <button id="resetBtn" class="hdr-btn" type="button">Reset</button>
+      </div>
+    </header>
+
+    <!-- ======================================================================
+         MAIN MIDDLE WORKSPACE (83%)
+         ====================================================================== -->
+    <main class="main-grid">
+      <!-- LEFT PANEL (46%): 20 cm x 20 cm Split Enclosure Cutaway -->
+      <section class="panel">
+        <div class="panel-header">
+          <span class="panel-title">20 cm x 20 cm Split Enclosure</span>
+          <span class="panel-subtitle" id="enclosurePhaseLabel">Dry Bay Isolated &middot; Optical Watch Active</span>
+        </div>
+        <div class="enclosure-body">
+          <canvas id="enclosureCanvas"></canvas>
+        </div>
+      </section>
+
+      <!-- RIGHT PANEL (54%): Oscilloscope + Telemetry + Field Note -->
+      <section class="right-stack">
+        <!-- TOP (~52%): 3-Channel Millisecond Oscilloscope -->
+        <div class="panel">
+          <div class="panel-header">
+            <span class="panel-title">3-Channel Millisecond Oscilloscope (0 &ndash; 14 ms)</span>
+            <div class="scope-legend">
+              <span class="legend-item"><span class="legend-swatch" style="background:#9d84d1;"></span>CH1: UV GPIO 4</span>
+              <span class="legend-item"><span class="legend-swatch" style="background:#d97742;"></span>CH2: IR GPIO 5</span>
+              <span class="legend-item"><span class="legend-swatch" style="background:#5b9bd5;"></span>CH3: GPIO 16 Gate</span>
+            </div>
+          </div>
+          <div class="scope-body">
+            <canvas id="scopeCanvas"></canvas>
+          </div>
+        </div>
+
+        <!-- MIDDLE (~22%): Telemetry Strip & Live Threshold Sliders -->
+        <div class="panel telemetry-panel">
+          <div class="telemetry-metrics">
+            <div class="metric-box">
+              <span class="metric-label">Detection Time (ms)</span>
+              <span class="metric-value" id="metricDetect">--</span>
+            </div>
+            <div class="metric-box">
+              <span class="metric-label">Total Suppression (ms)</span>
+              <span class="metric-value" id="metricSuppress">--</span>
+            </div>
+            <div class="metric-box">
+              <span class="metric-label">AND Logic Status</span>
+              <span class="metric-value" id="metricLogic">WAITING (UV=0, IR=0)</span>
+            </div>
+          </div>
+
+          <div class="sliders-row">
+            <div class="slider-group">
+              <label class="slider-label uv" for="sliderT1">T1 (UV Threshold)</label>
+              <input id="sliderT1" class="slider-input uv" type="range" min="0.3" max="2.8" step="0.05" value="1.20">
+              <span class="slider-val" id="valT1">1.20V</span>
+            </div>
+            <div class="slider-group">
+              <label class="slider-label ir" for="sliderT2">T2 (IR Threshold)</label>
+              <input id="sliderT2" class="slider-input ir" type="range" min="0.3" max="2.8" step="0.05" value="1.20">
+              <span class="slider-val" id="valT2">1.20V</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- BOTTOM (~26%): Field Note & Live Explanation -->
+        <div id="fieldNotePanel" class="panel field-note-panel">
+          <div class="field-note-heading">Field Note &amp; Live Explanation</div>
+          <p id="fieldNoteText" class="field-note-text">
+            The system is armed and continuously reading both optical channels. In a mixing or sieving room, an ignition moves faster than a person can reach a switch or bucket, so SafeSpark waits for simultaneous UV and IR confirmation before opening the water line.
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <!-- ======================================================================
+         BOTTOM CONTROL DOCK (10%): ONLY THE 3 SCENARIO TRIGGER BUTTONS
+         ====================================================================== -->
+    <footer class="control-dock">
+      <button class="scenario-btn" data-scenario="esd" type="button">
+        <span class="scenario-indicator"></span>
+        <span>Static Charge (ESD)</span>
+      </button>
+      <button class="scenario-btn" data-scenario="dust" type="button">
+        <span class="scenario-indicator"></span>
+        <span>Airborne Chemical Dust</span>
+      </button>
+      <button class="scenario-btn" data-scenario="compression" type="button">
+        <span class="scenario-indicator"></span>
+        <span>Compression / Confinement</span>
+      </button>
+    </footer>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      /* ========================================================================
+         1. CONSTANTS, COLORS & VERBATIM FIELD NOTES
+         ======================================================================== */
+      const COLORS = {
+        bgApp: '#12151a',
+        bgPanel: '#1a1f26',
+        bgScope: '#11151b',
+        border: '#2b323d',
+        borderLight: '#3d4756',
+        text: '#e2e8f0',
+        muted: '#8b949e',
+        uv: '#9d84d1',
+        ir: '#d97742',
+        gate: '#5b9bd5',
+        safe: '#4e9a81',
+        hazard: '#c85a53',
+        warn: '#c99a49'
+      };
+
+      const FIELD_NOTES = {
+        armed: {
+          borderColor: COLORS.safe,
+          text: 'The system is armed and continuously reading both optical channels. In a mixing or sieving room, an ignition moves faster than a person can reach a switch or bucket, so SafeSpark waits for simultaneous UV and IR confirmation before opening the water line.'
+        },
+        esd: {
+          borderColor: COLORS.uv,
+          text: "In dry weather (below 40% relative humidity), static electricity builds up easily on plastic trays, sieves, and a worker's hands. When that charge jumps to the flash powder, it produces a sharp burst of ultraviolet light first, followed right away by an infrared heat flash. Here, the GUVA-S12SD catches the UV spike and the BPW34 confirms the IR rise within a fraction of a millisecond, switching GPIO 16 high to open the 12V solenoid and douse the tray before the batch spreads."
+        },
+        dust: {
+          borderColor: COLORS.ir,
+          text: 'During sieving or pouring, fine aluminum, sulfur, and oxidizer dust stays suspended in the air and forms an easy-to-ignite cloud. Unlike a single spark on a table, a dust-cloud flash opens outward across the workspace in a broad burst of UV and IR light. Both sensors register that wide flare together, turning on the IRLZ44N MOSFET so the 24V Kent pump can push a mist cone through the nozzle to knock down and cool the cloud.'
+        },
+        compression: {
+          borderColor: COLORS.warn,
+          text: 'During ramming, pressing, or tight packing, sudden pressure traps heat and creates friction inside the mixture. In real accidents, infrared radiation climbs just before the mix gives way in a confined burst and pressure wave. The bench tracks that early IR rise, waits for UV and IR to cross their thresholds together, and releases water mist in milliseconds to hold the burst down before it damages the enclosure.'
+        }
+      };
+
+      const TIME_MAX_MS = 14.0;
+      const T0_MS = 1.0;
+      const MOSFET_DELAY_MS = 0.08;   // GPIO 16 + IRLZ44N switching latency
+      const HYDRAULIC_DELAY_MS = 4.10; // 12V solenoid opening + 24V pump mist transit
+
+      /* ========================================================================
+         2. APPLICATION STATE
+         ======================================================================== */
+      const state = {
+        mode: 'armed',       // 'armed' | 'running' | 'frozen'
+        scenario: null,      // null | 'esd' | 'dust' | 'compression'
+        slowMo: true,        // true = 0.05x Slow-Mo, false = 1x Real-Time
+        threshUV: 1.20,      // T1 slider (0.3 - 2.8V)
+        threshIR: 1.20,      // T2 slider (0.3 - 2.8V)
+
+        simTimeMs: 0.0,      // Current time in ms (0 -> 14.0)
+        idleSweepMs: 0.0,    // Sweeping cursor when Armed
+        lastFrameTs: 0,
+
+        // Computed event markers for active scenario
+        markers: {
+          t0: T0_MS,
+          t1: null,          // Dual-sensor detect (UV > T1 && IR > T2)
+          t2: null,          // MOSFET ON (t1 + 0.08ms)
+          t3: null           // Solenoid open / mist hits tray (t2 + 4.10ms)
+        },
+
+        // Deterministic pre-seeded particles for dust & mist visuals
+        dustSeeds: [],
+        mistSeeds: []
+      };
+
+      // Deterministic pseudo-random generator (Mulberry32) so visuals are repeatable
+      function mulberry32(seed) {
+        let a = seed >>> 0;
+        return function () {
+          a |= 0;
+          a = (a + 0x6D2B79F5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      function initVisualSeeds() {
+        const rand = mulberry32(20261229);
+        for (let i = 0; i < 42; i++) {
+          state.dustSeeds.push({
+            rx: (rand() - 0.5) * 2,
+            ry: rand(),
+            speed: 0.55 + rand() * 0.85,
+            phase: rand() * Math.PI * 2,
+            size: 1.2 + rand() * 1.8
+          });
+        }
+        for (let i = 0; i < 64; i++) {
+          state.mistSeeds.push({
+            angle: (rand() - 0.5) * 1.0,
+            offset: rand(),
+            speed: 0.75 + rand() * 0.55,
+            size: 1.1 + rand() * 1.9
+          });
+        }
+      }
+      initVisualSeeds();
+
+      /* ========================================================================
+         3. DETERMINISTIC PHYSICS & SIGNAL MODELS (ZERO FAKE NOISE)
+         ======================================================================== */
+      function sigmoid(x) {
+        return 1 / (1 + Math.exp(-x));
+      }
+
+      /**
+       * Raw unsuppressed optical curves (0.0V to 3.3V) for each scenario.
+       * Smooth deterministic functions only.
+       */
+      function rawOpticalSignal(scenario, t) {
+        if (t < T0_MS) {
+          return { uv: 0.06, ir: 0.08 };
+        }
+        const dt = t - T0_MS;
+        let uv = 0.06;
+        let ir = 0.08;
+
+        if (scenario === 'esd') {
+          // Sharp UV spark spike first (0.0 - 0.2ms after T0), sustained by plasma
+          const uvSpark = 2.98 * (1 - Math.exp(-dt / 0.065)) * Math.exp(-Math.max(0, dt - 0.22) / 5.2);
+          const uvTail = 1.65 * sigmoid((dt - 0.35) * 7.5);
+          uv = 0.06 + Math.max(uvSpark, uvTail);
+
+          // Steep IR fireball rise immediately following spark (0.2 - 1.0ms after T0)
+          const irRise = 2.86 * sigmoid((dt - 0.42) * 5.8) * (1 - Math.exp(-Math.max(0, dt - 0.12) / 0.32));
+          ir = 0.08 + irRise;
+        } else if (scenario === 'dust') {
+          // Broad, high-amplitude UV and IR curves rising together across both cones
+          const rise = sigmoid((dt - 0.55) * 3.8);
+          const broadPeak = 1 - Math.exp(-dt / 0.65);
+          uv = 0.06 + 3.04 * rise * broadPeak;
+          ir = 0.08 + 2.92 * sigmoid((dt - 0.62) * 3.5) * broadPeak;
+        } else if (scenario === 'compression') {
+          // Distinct IR pre-heat climb (1.0 - 2.4ms) while UV stays low,
+          // then snapping into a simultaneous UV + IR confined burst at ~2.5ms (dt = 1.5ms)
+          const irPreheat = 1.72 * sigmoid((dt - 0.58) * 3.4);
+          const irBurst = 1.32 * sigmoid((dt - 1.50) * 11.0);
+          ir = 0.08 + irPreheat + irBurst;
+
+          const uvBurst = 2.96 * sigmoid((dt - 1.52) * 12.5);
+          uv = 0.06 + uvBurst;
+        }
+
+        return {
+          uv: Math.min(3.22, Math.max(0.06, uv)),
+          ir: Math.min(3.22, Math.max(0.08, ir))
+        };
+      }
+
+      /**
+       * Computes T1 (dual-sensor detect), T2 (MOSFET ON), and T3 (mist hits tray)
+       * dynamically from the current T1/T2 thresholds.
+       */
+      function computeScenarioMarkers(scenario, threshUV, threshIR) {
+        if (!scenario) {
+          return { t0: T0_MS, t1: null, t2: null, t3: null };
+        }
+        let t1 = null;
+        const step = 0.01;
+        for (let t = T0_MS; t <= TIME_MAX_MS; t += step) {
+          const sig = rawOpticalSignal(scenario, t);
+          if (sig.uv >= threshUV && sig.ir >= threshIR) {
+            t1 = Number(t.toFixed(2));
+            break;
+          }
+        }
+        if (t1 === null) {
+          return { t0: T0_MS, t1: null, t2: null, t3: null };
+        }
+        const t2 = Number((t1 + MOSFET_DELAY_MS).toFixed(2));
+        const t3 = Number((t2 + HYDRAULIC_DELAY_MS).toFixed(2));
+        return { t0: T0_MS, t1, t2, t3 };
+      }
+
+      /**
+       * Evaluates the full suppressed 3-channel waveform at time t (ms).
+       */
+      function evaluateChannels(scenario, t, markers) {
+        if (!scenario) {
+          return { uv: 0.06, ir: 0.08, gate: 0.0 };
+        }
+        const raw = rawOpticalSignal(scenario, t);
+        let uv = raw.uv;
+        let ir = raw.ir;
+        let gate = 0.0;
+
+        // Digital GPIO 16 gate step at T2
+        if (markers.t2 !== null && t >= markers.t2) {
+          // Smooth crisp rising edge over ~0.04ms
+          const edge = Math.min(1, (t - markers.t2) / 0.04);
+          gate = 3.3 * edge;
+        }
+
+        // Mist quenching begins at T3 (solenoid open + mist hits tray)
+        if (markers.t3 !== null && t >= markers.t3) {
+          const q = t - markers.t3;
+          // UV quenches faster than residual IR heat
+          const uvQuench = Math.exp(-q / 0.72);
+          const irQuench = Math.exp(-q / 1.28);
+          uv = 0.06 + (uv - 0.06) * uvQuench;
+          ir = 0.08 + (ir - 0.08) * irQuench;
+        }
+
+        return { uv, ir, gate };
+      }
+
+      /* ========================================================================
+         4. DOM REFERENCES & UI SYNCHRONIZATION
+         ======================================================================== */
+      const dom = {
+        statusBadge: document.getElementById('statusBadge'),
+        statusText: document.getElementById('statusText'),
+        speedBtn: document.getElementById('speedBtn'),
+        resetBtn: document.getElementById('resetBtn'),
+        enclosurePhaseLabel: document.getElementById('enclosurePhaseLabel'),
+        metricDetect: document.getElementById('metricDetect'),
+        metricSuppress: document.getElementById('metricSuppress'),
+        metricLogic: document.getElementById('metricLogic'),
+        sliderT1: document.getElementById('sliderT1'),
+        sliderT2: document.getElementById('sliderT2'),
+        valT1: document.getElementById('valT1'),
+        valT2: document.getElementById('valT2'),
+        fieldNotePanel: document.getElementById('fieldNotePanel'),
+        fieldNoteText: document.getElementById('fieldNoteText'),
+        scenarioBtns: Array.from(document.querySelectorAll('.scenario-btn')),
+        enclosureCanvas: document.getElementById('enclosureCanvas'),
+        scopeCanvas: document.getElementById('scopeCanvas')
+      };
+
+      function updateFieldNote(key) {
+        const note = FIELD_NOTES[key] || FIELD_NOTES.armed;
+        dom.fieldNotePanel.style.borderLeftColor = note.borderColor;
+        dom.fieldNoteText.textContent = note.text;
+      }
+
+      function updateStatusBadge(modeKey, label) {
+        dom.statusBadge.setAttribute('data-state', modeKey);
+        dom.statusText.textContent = label;
+      }
+
+      function updateTelemetry() {
+        if (state.mode === 'armed' || !state.scenario) {
+          dom.metricDetect.textContent = '--';
+          dom.metricSuppress.textContent = '--';
+          dom.metricLogic.textContent = 'WAITING (UV=0, IR=0)';
+          dom.metricLogic.style.color = COLORS.muted;
+          dom.enclosurePhaseLabel.textContent = 'Dry Bay Isolated · Optical Watch Active';
+          updateStatusBadge('armed', 'Armed');
+          return;
+        }
+
+        const t = state.simTimeMs;
+        const m = state.markers;
+        const ch = evaluateChannels(state.scenario, t, m);
+        const uvHigh = ch.uv >= state.threshUV;
+        const irHigh = ch.ir >= state.threshIR;
+
+        // Detection Time (T1 - T0)
+        if (m.t1 !== null && t >= m.t1) {
+          dom.metricDetect.textContent = `${(m.t1 - m.t0).toFixed(2)} ms`;
+        } else {
+          dom.metricDetect.textContent = '--';
+        }
+
+        // Total Suppression Time (T3 - T0)
+        if (m.t3 !== null && t >= m.t3) {
+          dom.metricSuppress.textContent = `${(m.t3 - m.t0).toFixed(2)} ms`;
+        } else {
+          dom.metricSuppress.textContent = '--';
+        }
+
+        // Live AND Logic Status & Header Badge
+        if (m.t3 !== null && t >= m.t3) {
+          dom.metricLogic.textContent = 'SUPPRESSING (MIST ON)';
+          dom.metricLogic.style.color = COLORS.safe;
+          dom.enclosurePhaseLabel.textContent = '12V Solenoid Open · 24V Kent Pump Mist Active';
+          updateStatusBadge('suppressing', 'Suppressing');
+        } else if (m.t2 !== null && t >= m.t2) {
+          dom.metricLogic.textContent = 'DUAL MATCH (GPIO 16 HIGH)';
+          dom.metricLogic.style.color = COLORS.gate;
+          dom.enclosurePhaseLabel.textContent = 'IRLZ44N ON · Pressurizing Solenoid & Nozzle';
+          updateStatusBadge('suppressing', 'Suppressing');
+        } else if (m.t1 !== null && t >= m.t1) {
+          dom.metricLogic.textContent = 'DUAL MATCH (UV=1, IR=1)';
+          dom.metricLogic.style.color = COLORS.gate;
+          dom.enclosurePhaseLabel.textContent = 'Dual Optical Confirmation · Firing Gate';
+          updateStatusBadge('detecting', 'Detecting');
+        } else if (uvHigh && !irHigh) {
+          dom.metricLogic.textContent = 'UV HIGH / IR LOW (HOLD)';
+          dom.metricLogic.style.color = COLORS.uv;
+          dom.enclosurePhaseLabel.textContent = 'UV Triggered · Awaiting IR Confirmation';
+          updateStatusBadge('detecting', 'Detecting');
+        } else if (!uvHigh && irHigh) {
+          dom.metricLogic.textContent = 'IR HIGH / UV LOW (HOLD)';
+          dom.metricLogic.style.color = COLORS.ir;
+          dom.enclosurePhaseLabel.textContent = 'IR Pre-Heat Detected · Awaiting UV Match';
+          updateStatusBadge('detecting', 'Detecting');
+        } else {
+          dom.metricLogic.textContent = 'WAITING (UV=0, IR=0)';
+          dom.metricLogic.style.color = COLORS.muted;
+          dom.enclosurePhaseLabel.textContent = 'Monitoring Process Bay · Pre-Trigger';
+          updateStatusBadge('armed', 'Armed');
+        }
+      }
+
+      /* ========================================================================
+         5. INTERACTION HANDLERS
+         ======================================================================== */
+      function triggerScenario(scenarioKey) {
+        state.scenario = scenarioKey;
+        state.mode = 'running';
+        state.simTimeMs = 0.0;
+        state.markers = computeScenarioMarkers(scenarioKey, state.threshUV, state.threshIR);
+
+        dom.scenarioBtns.forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.scenario === scenarioKey);
+        });
+
+        updateFieldNote(scenarioKey);
+        updateTelemetry();
+      }
+
+      function resetBench() {
+        state.mode = 'armed';
+        state.scenario = null;
+        state.simTimeMs = 0.0;
+        state.markers = { t0: T0_MS, t1: null, t2: null, t3: null };
+
+        dom.scenarioBtns.forEach(btn => btn.classList.remove('active'));
+        updateFieldNote('armed');
+        updateTelemetry();
+      }
+
+      dom.scenarioBtns.forEach(btn => {
+        btn.addEventListener('click', () => triggerScenario(btn.dataset.scenario));
+      });
+
+      dom.resetBtn.addEventListener('click', resetBench);
+
+      dom.speedBtn.addEventListener('click', () => {
+        state.slowMo = !state.slowMo;
+        dom.speedBtn.textContent = state.slowMo ? '0.05x Slow-Mo' : '1x Real-Time';
+        dom.speedBtn.classList.toggle('speed-active', state.slowMo);
+      });
+
+      function onThresholdInput() {
+        state.threshUV = parseFloat(dom.sliderT1.value);
+        state.threshIR = parseFloat(dom.sliderT2.value);
+        dom.valT1.textContent = `${state.threshUV.toFixed(2)}V`;
+        dom.valT2.textContent = `${state.threshIR.toFixed(2)}V`;
+
+        if (state.scenario) {
+          state.markers = computeScenarioMarkers(state.scenario, state.threshUV, state.threshIR);
+          updateTelemetry();
+        }
+      }
+
+      dom.sliderT1.addEventListener('input', onThresholdInput);
+      dom.sliderT2.addEventListener('input', onThresholdInput);
+
+      /* ========================================================================
+         6. HIGH-DPI CANVAS MANAGEMENT
+         ======================================================================== */
+      const canvasContexts = {
+        enclosure: { canvas: dom.enclosureCanvas, ctx: dom.enclosureCanvas.getContext('2d'), w: 0, h: 0 },
+        scope: { canvas: dom.scopeCanvas, ctx: dom.scopeCanvas.getContext('2d'), w: 0, h: 0 }
+      };
+
+      function resizeCanvas(entry) {
+        const rect = entry.canvas.parentElement.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = Math.max(10, Math.floor(rect.width));
+        const h = Math.max(10, Math.floor(rect.height));
+        if (entry.w !== w || entry.h !== h || entry.canvas.width !== Math.floor(w * dpr)) {
+          entry.w = w;
+          entry.h = h;
+          entry.canvas.width = Math.floor(w * dpr);
+          entry.canvas.height = Math.floor(h * dpr);
+          entry.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+      }
+
+      const resizeObserver = new ResizeObserver(() => {
+        resizeCanvas(canvasContexts.enclosure);
+        resizeCanvas(canvasContexts.scope);
+      });
+      resizeObserver.observe(dom.enclosureCanvas.parentElement);
+      resizeObserver.observe(dom.scopeCanvas.parentElement);
+
+      /* ========================================================================
+         7. LEFT PANEL RENDERER: 20 cm x 20 cm SPLIT ENCLOSURE CUTAWAY
+         ======================================================================== */
+      function drawRoundedRect(ctx, x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.lineTo(x + w - r, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+        ctx.lineTo(x + w, y + h - r);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+        ctx.lineTo(x + r, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+        ctx.lineTo(x, y + r);
+        ctx.quadraticCurveTo(x, y, x + r, y);
+        ctx.closePath();
+      }
+
+      /**
+       * Draws a crisp polyline and optional animated signal pulse traveling along it.
+       */
+      function drawWireWithPulse(ctx, points, baseColor, active, pulseProgress, lineWidth = 1.6) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(points[0].x, points[0].y);
+        for (let i = 1; i < points.length; i++) {
+          ctx.lineTo(points[i].x, points[i].y);
+        }
+        ctx.strokeStyle = active ? baseColor : '#343d4b';
+        ctx.lineWidth = active ? lineWidth + 0.5 : lineWidth;
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+
+        if (active && pulseProgress >= 0 && pulseProgress <= 1) {
+          // Compute total length
+          let totalLen = 0;
+          const segLens = [];
+          for (let i = 1; i < points.length; i++) {
+            const dx = points[i].x - points[i - 1].x;
+            const dy = points[i].y - points[i - 1].y;
+            const len = Math.hypot(dx, dy);
+            segLens.push(len);
+            totalLen += len;
+          }
+
+          const drawPulseAt = (p) => {
+            const target = p * totalLen;
+            let acc = 0;
+            for (let i = 0; i < segLens.length; i++) {
+              if (acc + segLens[i] >= target) {
+                const localT = (target - acc) / (segLens[i] || 1);
+                const px = points[i].x + (points[i + 1].x - points[i].x) * localT;
+                const py = points[i].y + (points[i + 1].y - points[i].y) * localT;
+                ctx.beginPath();
+                ctx.arc(px, py, 3.6, 0, Math.PI * 2);
+                ctx.fillStyle = '#e2e8f0';
+                ctx.fill();
+                ctx.strokeStyle = baseColor;
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
+                break;
+              }
+              acc += segLens[i];
+            }
+          };
+
+          drawPulseAt(pulseProgress);
+        }
+        ctx.restore();
+      }
+
+      function renderEnclosure(nowSec) {
+        const { ctx, w, h } = canvasContexts.enclosure;
+        if (w < 20 || h < 20) return;
+
+        ctx.clearRect(0, 0, w, h);
+
+        // Compute centered square enclosure (20 cm x 20 cm) with room for dimension ticks
+        const marginTop = 24;
+        const marginBottom = 16;
+        const marginLeft = 30;
+        const marginRight = 14;
+        const availW = w - marginLeft - marginRight;
+        const availH = h - marginTop - marginBottom;
+        const boxSize = Math.min(availW, availH);
+        const bx = marginLeft + (availW - boxSize) * 0.5;
+        const by = marginTop + (availH - boxSize) * 0.5;
+
+        const sx = (u) => bx + u * boxSize;
+        const sy = (v) => by + v * boxSize;
+        const uLen = (u) => u * boxSize;
+
+        // Current simulation signals
+        const t = state.simTimeMs;
+        const m = state.markers;
+        const ch = evaluateChannels(state.scenario, t, m);
+        const isRunningOrFrozen = state.mode !== 'armed' && state.scenario !== null;
+        const uvActive = isRunningOrFrozen && ch.uv >= state.threshUV;
+        const irActive = isRunningOrFrozen && ch.ir >= state.threshIR;
+        const gateActive = isRunningOrFrozen && m.t2 !== null && t >= m.t2;
+        const mistActive = isRunningOrFrozen && m.t3 !== null && t >= m.t3;
+        const quenchFactor = mistActive ? Math.max(0, 1 - (t - m.t3) / 2.2) : 1;
+
+        // --- DIMENSION TICKS (20 cm x 20 cm) ---
+        ctx.save();
+        ctx.strokeStyle = '#525e70';
+        ctx.fillStyle = COLORS.muted;
+        ctx.lineWidth = 1;
+        ctx.font = '11px "Times New Roman", Times, serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        // Top horizontal dimension line
+        const dimY = by - 12;
+        ctx.beginPath();
+        ctx.moveTo(bx, dimY);
+        ctx.lineTo(bx + boxSize, dimY);
+        ctx.moveTo(bx, dimY - 4);
+        ctx.lineTo(bx, dimY + 4);
+        ctx.moveTo(bx + boxSize, dimY - 4);
+        ctx.lineTo(bx + boxSize, dimY + 4);
+        ctx.stroke();
+        ctx.fillStyle = COLORS.bgPanel;
+        ctx.fillRect(bx + boxSize * 0.5 - 22, dimY - 7, 44, 14);
+        ctx.fillStyle = COLORS.muted;
+        ctx.fillText('20 cm', bx + boxSize * 0.5, dimY);
+
+        // Left vertical dimension line
+        const dimX = bx - 14;
+        ctx.beginPath();
+        ctx.moveTo(dimX, by);
+        ctx.lineTo(dimX, by + boxSize);
+        ctx.moveTo(dimX - 4, by);
+        ctx.lineTo(dimX + 4, by);
+        ctx.moveTo(dimX - 4, by + boxSize);
+        ctx.lineTo(dimX + 4, by + boxSize);
+        ctx.stroke();
+        ctx.save();
+        ctx.translate(dimX, by + boxSize * 0.5);
+        ctx.rotate(-Math.PI / 2);
+        ctx.fillStyle = COLORS.bgPanel;
+        ctx.fillRect(-22, -7, 44, 14);
+        ctx.fillStyle = COLORS.muted;
+        ctx.fillText('20 cm', 0, 0);
+        ctx.restore();
+        ctx.restore();
+
+        // --- ENCLOSURE OUTER HOUSING ---
+        drawRoundedRect(ctx, bx, by, boxSize, boxSize, 4);
+        ctx.fillStyle = '#14181f';
+        ctx.fill();
+        ctx.strokeStyle = '#475263';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // --- SEALED PARTITION WALL (Upper Dry Bay 38% / Lower Process Bay 62%) ---
+        const partY = sy(0.38);
+        ctx.fillStyle = '#10141a';
+        ctx.fillRect(bx + 2, by + 2, boxSize - 4, partY - by - 2);
+
+        // Partition bar with sealed cable grommets
+        ctx.fillStyle = '#2b3340';
+        ctx.fillRect(bx + 1, partY - 3, boxSize - 2, 6);
+        ctx.strokeStyle = '#475263';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(bx + 1, partY - 3, boxSize - 2, 6);
+
+        // Bay labels
+        ctx.font = 'bold 10.5px "Times New Roman", Times, serif';
+        ctx.fillStyle = COLORS.muted;
+        ctx.textAlign = 'left';
+        ctx.fillText('UPPER DRY BAY (SEALED ELECTRONICS)', sx(0.03), sy(0.045));
+        ctx.fillText('LOWER PROCESS BAY (PYROTECHNIC WORKSPACE)', sx(0.03), sy(0.425));
+
+        // --- POWER & GROUND RAILS (Upper Dry Bay) ---
+        const railY12 = sy(0.09);
+        const railY24 = sy(0.13);
+        const railYGnd = sy(0.335);
+
+        const drawRail = (yPos, color, label) => {
+          ctx.beginPath();
+          ctx.moveTo(sx(0.04), yPos);
+          ctx.lineTo(sx(0.96), yPos);
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+          ctx.fillStyle = color;
+          ctx.font = 'bold 9.5px "Times New Roman", Times, serif';
+          ctx.textAlign = 'right';
+          ctx.fillText(label, sx(0.955), yPos - 4);
+        };
+
+        drawRail(railY12, '#c99a49', '12V RAIL');
+        drawRail(railY24, '#c85a53', '24V RAIL');
+        drawRail(railYGnd, '#6e7a8a', 'COMMON GND');
+
+        // --- UPPER BAY COMPONENTS: ESP32-S3 & IRLZ44N MOSFET ---
+        // ESP32-S3 Module
+        const espX = sx(0.14);
+        const espY = sy(0.175);
+        const espW = uLen(0.28);
+        const espH = uLen(0.13);
+        drawRoundedRect(ctx, espX, espY, espW, espH, 3);
+        ctx.fillStyle = '#1c2430';
+        ctx.fill();
+        ctx.strokeStyle = gateActive ? COLORS.gate : '#4c586b';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.fillStyle = COLORS.text;
+        ctx.font = 'bold 11px "Times New Roman", Times, serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('ESP32-S3', espX + espW * 0.5, espY + espH * 0.36);
+        ctx.fillStyle = COLORS.muted;
+        ctx.font = '9.5px "Times New Roman", Times, serif';
+        ctx.fillText('AND Logic MCU', espX + espW * 0.5, espY + espH * 0.62);
+
+        // Pin labels on ESP32-S3
+        const pinGpio4 = { x: espX + espW * 0.22, y: espY + espH };
+        const pinGpio5 = { x: espX + espW * 0.62, y: espY + espH };
+        const pinGpio16 = { x: espX + espW, y: espY + espH * 0.52 };
+
+        ctx.font = '9px "Times New Roman", Times, serif';
+        ctx.fillStyle = COLORS.uv;
+        ctx.fillText('IO4', pinGpio4.x, espY + espH - 5);
+        ctx.fillStyle = COLORS.ir;
+        ctx.fillText('IO5', pinGpio5.x, espY + espH - 5);
+        ctx.fillStyle = COLORS.gate;
+        ctx.textAlign = 'right';
+        ctx.fillText('IO16', espX + espW - 4, pinGpio16.y + 3);
+
+        // IRLZ44N MOSFET
+        const fetX = sx(0.57);
+        const fetY = sy(0.175);
+        const fetW = uLen(0.24);
+        const fetH = uLen(0.13);
+        drawRoundedRect(ctx, fetX, fetY, fetW, fetH, 3);
+        ctx.fillStyle = '#1c2430';
+        ctx.fill();
+        ctx.strokeStyle = gateActive ? COLORS.gate : '#4c586b';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.fillStyle = COLORS.text;
+        ctx.font = 'bold 11px "Times New Roman", Times, serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('IRLZ44N', fetX + fetW * 0.5, fetY + fetH * 0.36);
+        ctx.fillStyle = COLORS.muted;
+        ctx.font = '9.5px "Times New Roman", Times, serif';
+        ctx.fillText('N-Ch MOSFET', fetX + fetW * 0.5, fetY + fetH * 0.62);
+
+        const pinG = { x: fetX, y: fetY + fetH * 0.52 };
+        const pinD = { x: fetX + fetW * 0.72, y: fetY + fetH };
+        const pinS = { x: fetX + fetW * 0.28, y: fetY + fetH };
+
+        ctx.font = 'bold 9px "Times New Roman", Times, serif';
+        ctx.fillStyle = COLORS.gate;
+        ctx.textAlign = 'left';
+        ctx.fillText('G', fetX + 4, pinG.y + 3);
+        ctx.textAlign = 'center';
+        ctx.fillStyle = COLORS.muted;
+        ctx.fillText('S', pinS.x, fetY + fetH - 4);
+        ctx.fillStyle = COLORS.gate;
+        ctx.fillText('D', pinD.x, fetY + fetH - 4);
+
+        // Source to GND rail
+        ctx.beginPath();
+        ctx.moveTo(pinS.x, pinS.y);
+        ctx.lineTo(pinS.x, railYGnd);
+        ctx.strokeStyle = '#6e7a8a';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        // --- LOWER PROCESS BAY COMPONENTS ---
+        // Sensor positions
+        const uvSens = { x: sx(0.18), y: sy(0.49) };
+        const irSens = { x: sx(0.36), y: sy(0.49) };
+        const nozzle = { x: sx(0.56), y: sy(0.53) };
+        const solenoid = { x: sx(0.73), y: sy(0.53) };
+        const pump = { x: sx(0.84), y: sy(0.70) };
+        const tray = { x: sx(0.24), y: sy(0.83), w: uLen(0.46), h: uLen(0.08) };
+        const trayCenterX = tray.x + tray.w * 0.5;
+
+        // Translucent Optical Sensor Cones (UV #9d84d1, IR #d97742)
+        ctx.save();
+        // UV cone
+        ctx.beginPath();
+        ctx.moveTo(uvSens.x, uvSens.y + 8);
+        ctx.lineTo(tray.x - uLen(0.02), tray.y + 2);
+        ctx.lineTo(tray.x + tray.w * 0.78, tray.y + 2);
+        ctx.closePath();
+        ctx.fillStyle = uvActive ? 'rgba(157, 132, 209, 0.22)' : 'rgba(157, 132, 209, 0.09)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(157, 132, 209, 0.28)';
+        ctx.setLineDash([3, 3]);
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // IR cone
+        ctx.beginPath();
+        ctx.moveTo(irSens.x, irSens.y + 8);
+        ctx.lineTo(tray.x + tray.w * 0.14, tray.y + 2);
+        ctx.lineTo(tray.x + tray.w + uLen(0.04), tray.y + 2);
+        ctx.closePath();
+        ctx.fillStyle = irActive ? 'rgba(217, 119, 66, 0.22)' : 'rgba(217, 119, 66, 0.09)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(217, 119, 66, 0.28)';
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+
+        // --- MIXING TRAY & FLASH POWDER MOUND ---
+        ctx.fillStyle = '#262d38';
+        ctx.strokeStyle = '#586578';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(tray.x, tray.y);
+        ctx.lineTo(tray.x + uLen(0.03), tray.y + tray.h);
+        ctx.lineTo(tray.x + tray.w - uLen(0.03), tray.y + tray.h);
+        ctx.lineTo(tray.x + tray.w, tray.y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Flash powder mound inside tray
+        ctx.beginPath();
+        ctx.moveTo(tray.x + uLen(0.05), tray.y + tray.h - 2);
+        ctx.quadraticCurveTo(trayCenterX, tray.y - uLen(0.045), tray.x + tray.w - uLen(0.05), tray.y + tray.h - 2);
+        ctx.closePath();
+        ctx.fillStyle = mistActive ? '#3f5250' : '#6c737d';
+        ctx.fill();
+
+        ctx.fillStyle = COLORS.muted;
+        ctx.font = '10px "Times New Roman", Times, serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('Mixing Tray (Flash Powder)', trayCenterX, tray.y + tray.h + 13);
+
+        // --- SCENARIO-SPECIFIC HAZARD VISUALIZATIONS ---
+        if (isRunningOrFrozen && t >= T0_MS) {
+          const dt = t - T0_MS;
+          ctx.save();
+
+          if (state.scenario === 'esd') {
+            // 1. Static Charge (ESD): Crisp jagged arc + UV flash + thermal plume
+            const arcVisible = dt < 0.75;
+            if (arcVisible) {
+              const startX = sx(0.11);
+              const startY = sy(0.67);
+              const endX = trayCenterX - uLen(0.03);
+              const endY = tray.y - uLen(0.01);
+              ctx.beginPath();
+              ctx.moveTo(startX, startY);
+              ctx.lineTo(startX + (endX - startX) * 0.25, startY + (endY - startY) * 0.18 - 7);
+              ctx.lineTo(startX + (endX - startX) * 0.52, startY + (endY - startY) * 0.55 + 6);
+              ctx.lineTo(startX + (endX - startX) * 0.78, startY + (endY - startY) * 0.72 - 5);
+              ctx.lineTo(endX, endY);
+              ctx.strokeStyle = COLORS.uv;
+              ctx.lineWidth = 2.2;
+              ctx.stroke();
+
+              // Brief UV spark point
+              ctx.beginPath();
+              ctx.arc(endX, endY, uLen(0.035) * (1 - dt / 0.8), 0, Math.PI * 2);
+              ctx.fillStyle = 'rgba(157, 132, 209, 0.55)';
+              ctx.fill();
+            }
+
+            // Thermal plume on tray
+            if (dt > 0.15 && quenchFactor > 0.02) {
+              const plumeR = uLen(0.03 + Math.min(0.12, dt * 0.045)) * quenchFactor;
+              ctx.beginPath();
+              ctx.arc(trayCenterX - uLen(0.02), tray.y - uLen(0.015), plumeR, Math.PI, 0);
+              ctx.closePath();
+              ctx.fillStyle = `rgba(200, 90, 83, ${0.65 * quenchFactor})`;
+              ctx.fill();
+
+              ctx.beginPath();
+              ctx.arc(trayCenterX - uLen(0.02), tray.y - uLen(0.01), plumeR * 0.62, Math.PI, 0);
+              ctx.closePath();
+              ctx.fillStyle = `rgba(217, 119, 66, ${0.78 * quenchFactor})`;
+              ctx.fill();
+            }
+          } else if (state.scenario === 'dust') {
+            // 2. Airborne Chemical Dust: Swirling suspended cloud igniting mid-air
+            const cloudRise = Math.min(1, dt / 1.2);
+            const cloudY = tray.y - uLen(0.12) * cloudRise;
+
+            // Suspended dust particles
+            for (const p of state.dustSeeds) {
+              const px = trayCenterX + p.rx * uLen(0.17) * (0.5 + 0.5 * cloudRise);
+              const py = tray.y - p.ry * uLen(0.21) * cloudRise;
+              const ignited = dt > 0.35 && quenchFactor > 0.05;
+              ctx.beginPath();
+              ctx.arc(px, py, p.size, 0, Math.PI * 2);
+              ctx.fillStyle = ignited
+                ? `rgba(217, 119, 66, ${0.75 * quenchFactor})`
+                : 'rgba(160, 170, 182, 0.55)';
+              ctx.fill();
+            }
+
+            // Broad mid-air flare spanning both sensor cones
+            if (dt > 0.35 && quenchFactor > 0.03) {
+              const flareR = uLen(0.04 + Math.min(0.14, (dt - 0.35) * 0.055)) * quenchFactor;
+              ctx.beginPath();
+              ctx.ellipse(trayCenterX, cloudY, flareR * 1.35, flareR * 0.78, 0, 0, Math.PI * 2);
+              ctx.fillStyle = `rgba(217, 119, 66, ${0.42 * quenchFactor})`;
+              ctx.fill();
+
+              ctx.beginPath();
+              ctx.ellipse(trayCenterX, cloudY, flareR * 0.85, flareR * 0.48, 0, 0, Math.PI * 2);
+              ctx.fillStyle = `rgba(157, 132, 209, ${0.35 * quenchFactor})`;
+              ctx.fill();
+            }
+          } else if (state.scenario === 'compression') {
+            // 3. Compression / Confinement: Downward ram/piston + IR pre-heat + shock ring
+            const ramProgress = Math.min(1, dt / 1.5);
+            const ramBaseY = sy(0.60) + ramProgress * uLen(0.19);
+            const ramW = uLen(0.15);
+
+            // Piston rod & head
+            ctx.fillStyle = '#3b4452';
+            ctx.fillRect(trayCenterX - uLen(0.025), sy(0.45), uLen(0.05), ramBaseY - sy(0.45));
+            ctx.fillStyle = '#536073';
+            ctx.fillRect(trayCenterX - ramW * 0.5, ramBaseY, ramW, uLen(0.035));
+            ctx.strokeStyle = '#738296';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(trayCenterX - ramW * 0.5, ramBaseY, ramW, uLen(0.035));
+
+            // Glowing IR pre-heat inside compressed powder layer
+            if (dt > 0.25 && quenchFactor > 0.03) {
+              const heatAlpha = Math.min(0.8, (dt - 0.25) / 1.4) * quenchFactor;
+              ctx.beginPath();
+              ctx.ellipse(trayCenterX, tray.y + 1, uLen(0.11), uLen(0.024), 0, 0, Math.PI * 2);
+              ctx.fillStyle = `rgba(217, 119, 66, ${heatAlpha})`;
+              ctx.fill();
+            }
+
+            // Confined burst & expanding radial shock ring at dt >= 1.5ms
+            if (dt >= 1.5 && quenchFactor > 0.03) {
+              const burstT = dt - 1.5;
+              const ringR = uLen(0.04 + Math.min(0.22, burstT * 0.075));
+              ctx.beginPath();
+              ctx.arc(trayCenterX, tray.y - uLen(0.01), ringR, Math.PI, 0);
+              ctx.strokeStyle = `rgba(201, 154, 73, ${0.85 * quenchFactor})`;
+              ctx.lineWidth = 2.2;
+              ctx.stroke();
+
+              ctx.beginPath();
+              ctx.arc(trayCenterX, tray.y - uLen(0.01), Math.min(ringR * 0.6, uLen(0.09)) * quenchFactor, Math.PI, 0);
+              ctx.fillStyle = `rgba(200, 90, 83, ${0.58 * quenchFactor})`;
+              ctx.fill();
+            }
+          }
+
+          ctx.restore();
+        }
+
+        // --- WATER MIST CONE FROM BRASS NOZZLE (#4e9a81) ---
+        if (mistActive) {
+          const mistAge = Math.min(1, (t - m.t3) / 1.1);
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(nozzle.x, nozzle.y + 10);
+          ctx.lineTo(tray.x - uLen(0.02), tray.y + 2);
+          ctx.lineTo(tray.x + tray.w + uLen(0.02), tray.y + 2);
+          ctx.closePath();
+          ctx.fillStyle = `rgba(78, 154, 129, ${0.26 * mistAge})`;
+          ctx.fill();
+
+          // Mist droplets traveling downward
+          for (const d of state.mistSeeds) {
+            const prog = ((d.offset + (nowSec * 1.4 * d.speed)) % 1);
+            const dropY = nozzle.y + 10 + prog * (tray.y - nozzle.y - 8);
+            const spread = prog * (tray.w * 0.52);
+            const dropX = nozzle.x + d.angle * spread;
+            ctx.beginPath();
+            ctx.arc(dropX, dropY, d.size, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(78, 154, 129, ${0.75 * mistAge})`;
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+
+        // --- WIRE PATHS & ANIMATED SIGNAL PULSES ---
+        const pulseCycle = (nowSec * 1.6) % 1;
+
+        // 1. GUVA-S12SD -> ESP32-S3 GPIO 4
+        const wireUV = [
+          { x: uvSens.x, y: uvSens.y - 8 },
+          { x: uvSens.x, y: partY },
+          { x: pinGpio4.x, y: partY },
+          { x: pinGpio4.x, y: pinGpio4.y }
+        ];
+        drawWireWithPulse(ctx, wireUV, COLORS.uv, uvActive, pulseCycle);
+
+        // 2. BPW34 -> ESP32-S3 GPIO 5
+        const wireIR = [
+          { x: irSens.x, y: irSens.y - 8 },
+          { x: irSens.x, y: partY },
+          { x: pinGpio5.x, y: partY },
+          { x: pinGpio5.x, y: pinGpio5.y }
+        ];
+        drawWireWithPulse(ctx, wireIR, COLORS.ir, irActive, pulseCycle);
+
+        // 3. ESP32-S3 GPIO 16 -> IRLZ44N Gate
+        const wireGate = [
+          { x: pinGpio16.x, y: pinGpio16.y },
+          { x: pinG.x, y: pinG.y }
+        ];
+        drawWireWithPulse(ctx, wireGate, COLORS.gate, gateActive, pulseCycle);
+
+        // 4. IRLZ44N Drain -> 12V Solenoid Valve & 24V Kent Pump
+        const wireActuateSolenoid = [
+          { x: pinD.x, y: pinD.y },
+          { x: pinD.x, y: partY },
+          { x: solenoid.x, y: partY },
+          { x: solenoid.x, y: solenoid.y - 10 }
+        ];
+        drawWireWithPulse(ctx, wireActuateSolenoid, COLORS.gate, gateActive, pulseCycle);
+
+        const wireActuatePump = [
+          { x: solenoid.x, y: partY + uLen(0.05) },
+          { x: pump.x, y: partY + uLen(0.05) },
+          { x: pump.x, y: pump.y - 14 }
+        ];
+        drawWireWithPulse(ctx, wireActuatePump, COLORS.gate, gateActive, pulseCycle);
+
+        // 5. Hydraulic Water Line: 24V Kent Pump -> 12V Solenoid -> Brass Misting Nozzle
+        const waterLine = [
+          { x: pump.x - 18, y: pump.y },
+          { x: solenoid.x, y: pump.y },
+          { x: solenoid.x, y: solenoid.y },
+          { x: nozzle.x, y: nozzle.y }
+        ];
+        drawWireWithPulse(ctx, waterLine, COLORS.safe, mistActive, (nowSec * 2.1) % 1, 2.6);
+
+        // --- DRAW LOWER BAY HARDWARE MODULES ON TOP OF WIRES ---
+        // GUVA-S12SD (UV)
+        drawRoundedRect(ctx, uvSens.x - 24, uvSens.y - 9, 48, 18, 2);
+        ctx.fillStyle = '#1d222c';
+        ctx.fill();
+        ctx.strokeStyle = uvActive ? COLORS.uv : '#505b6e';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.fillStyle = COLORS.uv;
+        ctx.font = 'bold 8.5px "Times New Roman", Times, serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('GUVA-S12SD', uvSens.x, uvSens.y + 3);
+
+        // BPW34 (IR)
+        drawRoundedRect(ctx, irSens.x - 22, irSens.y - 9, 44, 18, 2);
+        ctx.fillStyle = '#1d222c';
+        ctx.fill();
+        ctx.strokeStyle = irActive ? COLORS.ir : '#505b6e';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.fillStyle = COLORS.ir;
+        ctx.fillText('BPW34 (IR)', irSens.x, irSens.y + 3);
+
+        // Brass Misting Nozzle
+        ctx.fillStyle = '#a3894c';
+        ctx.strokeStyle = '#d1b774';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(nozzle.x - 7, nozzle.y - 4);
+        ctx.lineTo(nozzle.x + 7, nozzle.y - 4);
+        ctx.lineTo(nozzle.x + 4, nozzle.y + 10);
+        ctx.lineTo(nozzle.x - 4, nozzle.y + 10);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = COLORS.muted;
+        ctx.font = '9.5px "Times New Roman", Times, serif';
+        ctx.fillText('Brass Nozzle', nozzle.x, nozzle.y - 10);
+
+        // 12V Solenoid Valve
+        drawRoundedRect(ctx, solenoid.x - 22, solenoid.y - 11, 44, 22, 3);
+        ctx.fillStyle = '#1d242e';
+        ctx.fill();
+        ctx.strokeStyle = mistActive ? COLORS.safe : (gateActive ? COLORS.gate : '#505b6e');
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = COLORS.text;
+        ctx.font = 'bold 8.5px "Times New Roman", Times, serif';
+        ctx.fillText('12V', solenoid.x, solenoid.y - 1);
+        ctx.fillStyle = COLORS.muted;
+        ctx.fillText('Solenoid', solenoid.x, solenoid.y + 8);
+
+        // 24V Kent Diaphragm Pump
+        drawRoundedRect(ctx, pump.x - 25, pump.y - 15, 50, 30, 3);
+        ctx.fillStyle = '#1d242e';
+        ctx.fill();
+        ctx.strokeStyle = mistActive ? COLORS.safe : (gateActive ? COLORS.gate : '#505b6e');
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = COLORS.text;
+        ctx.font = 'bold 9px "Times New Roman", Times, serif';
+        ctx.fillText('24V Kent', pump.x, pump.y - 2);
+        ctx.fillStyle = COLORS.muted;
+        ctx.fillText('Pump', pump.x, pump.y + 9);
+      }
+
+      /* ========================================================================
+         8. RIGHT TOP RENDERER: 3-CHANNEL MILLISECOND OSCILLOSCOPE
+         ======================================================================== */
+      function renderScope() {
+        const { ctx, w, h } = canvasContexts.scope;
+        if (w < 40 || h < 40) return;
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = COLORS.bgScope;
+        ctx.fillRect(0, 0, w, h);
+
+        const padL = 44;
+        const padR = 14;
+        const padT = 10;
+        const padB = 22;
+        const plotW = w - padL - padR;
+        const plotH = h - padT - padB;
+        const bandGap = 8;
+        const bandH = (plotH - bandGap * 2) / 3;
+
+        const bands = [
+          { key: 'uv', label: 'CH1 UV', color: COLORS.uv, yTop: padT, thresh: state.threshUV, threshLabel: 'T1' },
+          { key: 'ir', label: 'CH2 IR', color: COLORS.ir, yTop: padT + bandH + bandGap, thresh: state.threshIR, threshLabel: 'T2' },
+          { key: 'gate', label: 'CH3 IO16', color: COLORS.gate, yTop: padT + (bandH + bandGap) * 2, thresh: null }
+        ];
+
+        const timeToX = (ms) => padL + (ms / TIME_MAX_MS) * plotW;
+        const voltToY = (band, v) => band.yTop + bandH - (Math.max(0, Math.min(3.5, v)) / 3.5) * bandH;
+
+        // --- GRIDLINES & BAND FRAMES ---
+        ctx.save();
+        // Vertical millisecond grid (every 2 ms)
+        ctx.strokeStyle = '#1d242e';
+        ctx.lineWidth = 1;
+        ctx.font = '10px ui-monospace, Consolas, monospace';
+        ctx.fillStyle = COLORS.muted;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+
+        for (let ms = 0; ms <= TIME_MAX_MS; ms += 2) {
+          const x = Math.round(timeToX(ms)) + 0.5;
+          ctx.beginPath();
+          ctx.moveTo(x, padT);
+          ctx.lineTo(x, padT + plotH);
+          ctx.stroke();
+          ctx.fillText(`${ms}ms`, x, padT + plotH + 5);
+        }
+
+        // Band backgrounds, borders, voltage ticks, and threshold lines
+        for (const band of bands) {
+          ctx.strokeStyle = '#252d3a';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(padL, band.yTop, plotW, bandH);
+
+          // Horizontal mid-grid
+          ctx.beginPath();
+          const midY = Math.round(voltToY(band, 1.65)) + 0.5;
+          ctx.moveTo(padL, midY);
+          ctx.lineTo(padL + plotW, midY);
+          ctx.strokeStyle = '#1a202a';
+          ctx.stroke();
+
+          // Left Y-axis ticks (3.3V and 0V) in monospace
+          ctx.font = '9.5px ui-monospace, Consolas, monospace';
+          ctx.fillStyle = COLORS.muted;
+          ctx.textAlign = 'right';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('3.3V', padL - 5, voltToY(band, 3.3));
+          ctx.fillText('0.0V', padL - 5, voltToY(band, 0.0));
+
+          // Channel label inside top-left of band
+          ctx.font = 'bold 10.5px "Times New Roman", Times, serif';
+          ctx.fillStyle = band.color;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'top';
+          ctx.fillText(band.label, padL + 6, band.yTop + 4);
+
+          // Horizontal dashed threshold line for CH1 (T1) and CH2 (T2)
+          if (band.thresh !== null) {
+            const ty = Math.round(voltToY(band, band.thresh)) + 0.5;
+            ctx.save();
+            ctx.beginPath();
+            ctx.setLineDash([4, 4]);
+            ctx.moveTo(padL, ty);
+            ctx.lineTo(padL + plotW, ty);
+            ctx.strokeStyle = band.color;
+            ctx.globalAlpha = 0.72;
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.globalAlpha = 1;
+
+            ctx.font = '9.5px ui-monospace, Consolas, monospace';
+            ctx.fillStyle = band.color;
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'bottom';
+            ctx.fillText(`${band.threshLabel}=${band.thresh.toFixed(2)}V`, padL + plotW - 4, ty - 2);
+            ctx.restore();
+          }
+        }
+        ctx.restore();
+
+        // --- WAVEFORM TRACES ---
+        const isArmed = state.mode === 'armed' || !state.scenario;
+        const maxDrawMs = isArmed ? TIME_MAX_MS : state.simTimeMs;
+        const samples = 280;
+
+        for (const band of bands) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.strokeStyle = band.color;
+          ctx.lineWidth = 1.9;
+          ctx.lineJoin = 'round';
+
+          for (let i = 0; i <= samples; i++) {
+            const ms = (i / samples) * maxDrawMs;
+            const ch = isArmed
+              ? { uv: 0.06, ir: 0.08, gate: 0.0 }
+              : evaluateChannels(state.scenario, ms, state.markers);
+            const x = timeToX(ms);
+            const y = voltToY(band, ch[band.key]);
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Subtle sweeping scan cursor when Armed
+        if (isArmed) {
+          const sx = timeToX(state.idleSweepMs);
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(sx, padT);
+          ctx.lineTo(sx, padT + plotH);
+          ctx.strokeStyle = 'rgba(78, 154, 129, 0.45)';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // --- VERTICAL EVENT MARKERS (T0, T1, T2, T3) ---
+        if (!isArmed) {
+          const m = state.markers;
+          const markerDefs = [
+            { id: 'T0', ms: m.t0, color: COLORS.hazard, yOff: 0 },
+            { id: 'T1', ms: m.t1, color: COLORS.uv, yOff: 13 },
+            { id: 'T2', ms: m.t2, color: COLORS.gate, yOff: 26 },
+            { id: 'T3', ms: m.t3, color: COLORS.safe, yOff: 0 }
+          ];
+
+          ctx.save();
+          for (const mk of markerDefs) {
+            if (mk.ms === null || state.simTimeMs < mk.ms) continue;
+            const mx = Math.round(timeToX(mk.ms)) + 0.5;
+
+            ctx.beginPath();
+            ctx.setLineDash([3, 3]);
+            ctx.moveTo(mx, padT);
+            ctx.lineTo(mx, padT + plotH);
+            ctx.strokeStyle = mk.color;
+            ctx.lineWidth = 1.1;
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // Marker tag
+            const tag = `${mk.id} ${mk.ms.toFixed(2)}ms`;
+            ctx.font = 'bold 9.5px ui-monospace, Consolas, monospace';
+            const tw = ctx.measureText(tag).width + 6;
+            const tx = Math.min(padL + plotW - tw - 2, mx + 3);
+            const ty = padT + 3 + mk.yOff;
+
+            ctx.fillStyle = '#0d1014';
+            ctx.fillRect(tx, ty, tw, 12);
+            ctx.strokeStyle = mk.color;
+            ctx.lineWidth = 0.8;
+            ctx.strokeRect(tx, ty, tw, 12);
+
+            ctx.fillStyle = mk.color;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'top';
+            ctx.fillText(tag, tx + 3, ty + 1.5);
+          }
+          ctx.restore();
+        }
+      }
+
+      /* ========================================================================
+         9. MAIN ANIMATION LOOP
+         ======================================================================== */
+      function loop(ts) {
+        if (!state.lastFrameTs) state.lastFrameTs = ts;
+        const dtSec = Math.min(0.05, (ts - state.lastFrameTs) / 1000);
+        state.lastFrameTs = ts;
+
+        if (state.mode === 'armed') {
+          state.idleSweepMs = (state.idleSweepMs + dtSec * 4.5) % TIME_MAX_MS;
+        } else if (state.mode === 'running') {
+          // 0.05x Slow-Mo: 4.0 ms/sec (3.5s full sweep); 1x Real-Time: 70 ms/sec (brisk 0.2s)
+          const simRateMsPerSec = state.slowMo ? 4.0 : 70.0;
+          state.simTimeMs += dtSec * simRateMsPerSec;
+          if (state.simTimeMs >= TIME_MAX_MS) {
+            state.simTimeMs = TIME_MAX_MS;
+            state.mode = 'frozen';
+          }
+          updateTelemetry();
+        }
+
+        renderEnclosure(ts / 1000);
+        renderScope();
+        requestAnimationFrame(loop);
+      }
+
+      window.addEventListener('load', () => {
+        resizeCanvas(canvasContexts.enclosure);
+        resizeCanvas(canvasContexts.scope);
+        resetBench();
+        requestAnimationFrame(loop);
+      });
+    })();
+  </script>
+</body>
+</html>
